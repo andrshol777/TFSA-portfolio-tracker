@@ -1,0 +1,8 @@
+transaction_date,settlement_date,account_id,account_type,activity_type,activity_sub_type,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2026-02-02,2026-02-02,HQ1234,TFSA,MoneyMovement,E_TRANSFER,IN,,,CAD,,,0,2000.00
+2026-02-03,2026-02-04,HQ1234,TFSA,Trade,BUY,LONG,XEQT,iShares Core Equity ETF Portfolio,CAD,25,40.00,0,-1000.00
+2026-02-03,2026-02-04,HQ1234,TFSA,Trade,BUY,LONG,MSFT,Microsoft Corp,CAD,1,410.00,0,-571.80
+2026-03-02,2026-03-02,HQ1234,TFSA,Dividend,,,MSFT,Microsoft Corp,CAD,,,0,1.14
+2026-03-02,2026-03-02,HQ1234,TFSA,Tax,NON_RESIDENT_TAX,,MSFT,Microsoft Corp,CAD,,,0,-0.17
+2026-04-01,2026-04-01,HQ1234,TFSA,MoneyMovement,WITHDRAWAL,OUT,,,CAD,,,0,-300.00
+2026-04-15,2026-04-15,RR9999,RRSP,MoneyMovement,E_TRANSFER,IN,,,CAD,,,0,5000.00

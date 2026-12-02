@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
+# your personal data never leaves your machine
+data/*.db
+data/*.db-*
+data/*.csv
+*.local.csv
+.streamlit/secrets.toml

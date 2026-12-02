@@ -1,0 +1,5 @@
+date,type,symbol,quantity,price,currency,settle_currency,amount,commission,fx_rate,description
+2024-01-15,DEPOSIT,,,,,CAD,5000,,,Contribution
+2024-01-16,BUY,XEQT,100,27.50,CAD,CAD,,0,,
+2024-02-05,BUY,AAPL,5,188.00,USD,CAD,,0,1.3650,Bought with FX
+2024-06-01,SPLIT,AAPL,2,,,,,,,2-for-1 split (example)

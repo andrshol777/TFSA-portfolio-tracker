@@ -1,0 +1,26 @@
+date,transaction,description,amount,balance,currency
+2024-01-15,CONT,Contribution (executed at 2024-01-15),7000.00,7000.00,CAD
+2024-01-16,BUY,XEQT - iShares Core Equity ETF Portfolio: Bought 100.0000 shares (executed at 2024-01-16),-2750.00,4250.00,CAD
+2024-01-16,BUY,VFV - Vanguard S&P 500 Index ETF: Bought 20.0000 shares (executed at 2024-01-16),-2268.00,1982.00,CAD
+2024-02-05,BUY,"AAPL - Apple Inc.: Bought 4.0000 shares (executed at 2024-02-05), FX Rate: 1.3650",-1026.48,955.52,CAD
+2024-04-08,DIV,"VFV - Vanguard S&P 500 Index ETF: Cash dividend distribution, received on 2024-04-08, record date of 2024-03-28",5.60,961.12,CAD
+2024-05-16,DIV,"AAPL - Apple Inc.: Cash dividend distribution, received on 2024-05-16, record date of 2024-05-13",1.37,962.49,CAD
+2024-05-16,NRT,AAPL - Apple Inc.: Non-resident tax withheld at source,-0.21,962.28,CAD
+2024-06-28,FPLINT,Stock lending interest,0.42,962.70,CAD
+2024-07-10,BUY,"NVDA - NVIDIA Corporation: Bought 4.0000 shares (executed at 2024-07-10), FX Rate: 1.3880",-721.76,240.94,CAD
+2024-07-11,LOAN,NVDA - NVIDIA Corporation: Shares lent out,0.00,240.94,CAD
+2024-12-30,DIV,"XEQT - iShares Core Equity ETF Portfolio: Cash dividend distribution, received on 2024-12-30, record date of 2024-12-24",55.00,295.94,CAD
+2025-01-06,CONT,Contribution (executed at 2025-01-06),7000.00,7295.94,CAD
+2025-01-07,BUY,XEQT - iShares Core Equity ETF Portfolio: Bought 120.0000 shares (executed at 2025-01-07),-3972.00,3323.94,CAD
+2025-01-07,BUY,VFV - Vanguard S&P 500 Index ETF: Bought 15.0000 shares (executed at 2025-01-07),-2292.00,1031.94,CAD
+2025-04-07,DIV,"VFV - Vanguard S&P 500 Index ETF: Cash dividend distribution, received on 2025-04-07, record date of 2025-03-27",11.20,1043.14,CAD
+2025-04-14,SELL,"NVDA - NVIDIA Corporation: Sold 3.0000 shares (executed at 2025-04-14), FX Rate: 1.3480",444.84,1487.98,CAD
+2025-06-02,WD,Withdrawal (executed at 2025-06-02),-1000.00,487.98,CAD
+2025-08-20,BUY,"AAPL - Apple Inc.: Bought 1.0000 shares (executed at 2025-08-20), FX Rate: 1.4050",-316.12,171.86,CAD
+2025-12-29,DIV,"XEQT - iShares Core Equity ETF Portfolio: Cash dividend distribution, received on 2025-12-29, record date of 2025-12-23",121.00,292.86,CAD
+2026-01-05,CONT,Contribution (executed at 2026-01-05),8000.00,8292.86,CAD
+2026-01-06,BUY,XEQT - iShares Core Equity ETF Portfolio: Bought 135.0000 shares (executed at 2026-01-06),-5292.00,3000.86,CAD
+2026-03-10,BUY,VFV - Vanguard S&P 500 Index ETF: Bought 10.0000 shares (executed at 2026-03-10),-1755.00,1245.86,CAD
+2026-04-06,DIV,"VFV - Vanguard S&P 500 Index ETF: Cash dividend distribution, received on 2026-04-06, record date of 2026-03-27",16.50,1262.36,CAD
+2026-05-14,DIV,"AAPL - Apple Inc.: Cash dividend distribution, received on 2026-05-14, record date of 2026-05-11",1.71,1264.07,CAD
+2026-05-14,NRT,AAPL - Apple Inc.: Non-resident tax withheld at source,-0.26,1263.81,CAD
