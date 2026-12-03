@@ -95,8 +95,18 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+DEMO_DB_PATH = DEFAULT_DB_PATH.with_name("demo.db")
+
+
+def demo_mode() -> bool:
+    """TFSA_DEMO=1 runs against a separate, auto-seeded sample database, never your real one."""
+    return os.environ.get("TFSA_DEMO", "").strip().lower() in {"1", "true", "yes"}
+
+
 def db_path() -> Path:
-    return Path(os.environ.get("TFSA_DB_PATH", DEFAULT_DB_PATH))
+    if "TFSA_DB_PATH" in os.environ:
+        return Path(os.environ["TFSA_DB_PATH"])
+    return DEMO_DB_PATH if demo_mode() else DEFAULT_DB_PATH
 
 
 @contextmanager

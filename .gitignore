@@ -7,6 +7,9 @@ venv/
 # your personal data never leaves your machine
 data/*.db
 data/*.db-*
+data/*.db.bak*
+data/*.pkl
 data/*.csv
+.idea/
 *.local.csv
 .streamlit/secrets.toml
