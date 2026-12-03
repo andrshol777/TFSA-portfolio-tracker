@@ -242,7 +242,8 @@ def _classify_activity(at: str, st: str, direction: str, amount: float | None, q
 def _parse_activity(df: pd.DataFrame, res: ImportResult) -> None:
     for i, r in df.iterrows():
         raw = r.to_dict()
-        date = parse_date(r.get("transaction_date")) or parse_date(r.get("date")) or parse_date(r.get("settlement_date"))
+        date = (parse_date(r.get("effective_date")) or parse_date(r.get("transaction_date"))
+                or parse_date(r.get("date")) or parse_date(r.get("settlement_date")))
         if not date:
             res.skipped.append({**raw, "reason": "unreadable date"})
             continue
