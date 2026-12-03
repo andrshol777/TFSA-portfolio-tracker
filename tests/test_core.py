@@ -196,6 +196,82 @@ def test_transfers_ignored_by_default():
     assert compute_room(t, birth_year=2008, as_of=date(2026, 12, 2), count_transfers=True).room_now == -43000
 
 
+def test_resolve_symbol_prefers_listing_matching_trade_price(dbfile, monkeypatch):
+    """Activity exports report unit_price in CAD, so a US stock looks like a CAD trade."""
+    from tfsa import market
+    quotes = {"AMZN.TO": (29.8, "CAD"), "AMZN": (261.0, "USD"), "XEQT.TO": (44.5, "CAD")}
+    monkeypatch.setattr(market, "_probe", lambda t: quotes.get(t))
+    # paid 325.66 CAD for 1 AMZN: CDR at ~$30 is far off, the US share (~$372 CAD) is close
+    assert market.resolve_symbol("AMZN", "CAD", ref_price_cad=325.66, fx=1.426) == ("AMZN", "USD")
+    # a genuine Canadian ETF still resolves to its TSX listing
+    assert market.resolve_symbol("XEQT", "CAD", ref_price_cad=43.0, fx=1.426) == ("XEQT.TO", "CAD")
+
+
+def test_fresh_quotes_skip_the_network(dbfile, monkeypatch):
+    from tfsa import market
+    db.cache_prices({"XEQT.TO": {"price": 44.5, "prev_close": 44.0, "currency": "CAD"}})
+    monkeypatch.setattr(market, "yf", None)  # any network attempt would find no quotes
+    q, live = market.get_quotes(["XEQT.TO"])
+    assert live and q["XEQT.TO"]["price"] == 44.5 and q["XEQT.TO"]["fetched_at"]
+    q, live = market.get_quotes(["XEQT.TO"], force=True)   # forced refresh falls back to the stale copy
+    assert not live and q["XEQT.TO"]["stale"]
+
+
+def test_history_cache_downloads_once(dbfile, monkeypatch):
+    from tfsa import market
+    calls = []
+
+    def fake(tickers, since):
+        calls.append((tuple(tickers), since))
+        idx = pd.date_range("2026-01-01", periods=5)
+        return pd.DataFrame({t: [1.0, 2.0, 3.0, 4.0, 5.0] for t in tickers}, index=idx)
+
+    monkeypatch.setattr(market, "_download_closes", fake)
+    first = market.get_history(["AAA", "BBB"], date(2026, 1, 3))
+    second = market.get_history(["AAA", "BBB"], date(2026, 1, 3))
+    assert len(calls) == 1 and list(first.columns) == ["AAA", "BBB"]
+    assert second.equals(first)
+
+
+def test_open_tickers_skips_closed_positions():
+    from views.common import open_tickers
+    t = df([{"date": "2026-01-01", "type": T.BUY, "symbol": "AAA", "quantity": 2, "amount": -10},
+            {"date": "2026-02-01", "type": T.SELL, "symbol": "AAA", "quantity": 2, "amount": 12},
+            {"date": "2026-01-01", "type": T.BUY, "symbol": "BBB", "quantity": 1, "amount": -5}])
+    assert open_tickers(t, {"AAA": "AAA", "BBB": "BBB.TO"}) == ["BBB.TO"]
+
+
+def test_demo_mode_uses_a_separate_database(monkeypatch, tmp_path):
+    monkeypatch.delenv("TFSA_DB_PATH", raising=False)
+    monkeypatch.delenv("TFSA_DEMO", raising=False)
+    assert db.db_path().name == "tfsa.db" and not db.demo_mode()
+    monkeypatch.setenv("TFSA_DEMO", "1")
+    assert db.demo_mode() and db.db_path().name == "demo.db"
+    monkeypatch.setenv("TFSA_DB_PATH", str(tmp_path / "x.db"))     # an explicit path always wins
+    assert db.db_path().name == "x.db"
+
+
+def test_seed_demo_is_idempotent(dbfile):
+    from views.common import seed_demo
+    seed_demo()
+    n_txn, n_ideas = len(db.load_transactions()), len(db.load_ideas())
+    assert n_txn > 20 and n_ideas == 3
+    seed_demo()
+    assert (len(db.load_transactions()), len(db.load_ideas())) == (n_txn, n_ideas)
+
+
+def test_reference_prices_cad():
+    from tfsa.market import reference_prices_cad
+    t = df([
+        {"date": "2026-01-01", "type": T.BUY, "symbol": "AMZN", "quantity": 1, "amount": 300.0},
+        {"date": "2026-02-01", "type": T.BUY, "symbol": "AMZN", "quantity": 2, "amount": 600.0},
+        {"date": "2026-02-01", "type": T.BUY, "symbol": "MSFT", "quantity": 1, "amount": 100.0, "settle_currency": "USD"},
+    ])
+    refs = reference_prices_cad(t, fx=1.4)
+    assert refs["AMZN"] == 300.0
+    assert refs["MSFT"] == pytest.approx(140.0)
+
+
 def test_currency_hint_from_implied_fx():
     from tfsa.market import currency_hints
     res = parse_csv((SAMPLES / "activity_export_sample.csv").read_bytes())

@@ -7,7 +7,8 @@ to the last cached price in SQLite and are flagged as stale.
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+import pickle
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -60,11 +61,48 @@ def _probe(ticker: str) -> tuple[float, str | None] | None:
         return None
 
 
-def resolve_symbol(symbol: str, currency_hint: str | None = None, path=None) -> tuple[str, str | None]:
-    """Map a Wealthsimple symbol to a Yahoo ticker (cached in SQLite)."""
+PRICE_MATCH_TOLERANCE = 1.5   # a candidate within this factor of the last trade price is accepted at once
+PRICE_MATCH_LIMIT = 3.0       # beyond this factor no candidate is trusted on price alone
+
+
+def _pick_by_price(symbol: str, currency_hint: str | None, ref_cad: float, fx: float):
+    """Choose the listing whose quote is closest to what you actually paid per share (in CAD).
+
+    The CAD hint alone can't tell a Canadian CDR (AMZN.TO at ~$30) from the US share
+    converted to CAD (AMZN at ~$370 CAD): the Wealthsimple activity export reports
+    ``unit_price`` already converted to CAD, so both look like a CAD trade.
+    """
+    best = None
+    for c in candidates(symbol, currency_hint):
+        got = _probe(c)
+        if got is None:
+            continue
+        price, ccy = got
+        implied = price * (fx if ccy == "USD" else 1.0)
+        miss = max(implied / ref_cad, ref_cad / implied)
+        if best is None or miss < best[0]:
+            best = (miss, c, ccy)
+        if miss <= PRICE_MATCH_TOLERANCE:
+            break
+    return best if best is not None and best[0] <= PRICE_MATCH_LIMIT else None
+
+
+def resolve_symbol(symbol: str, currency_hint: str | None = None, path=None,
+                   ref_price_cad: float | None = None, fx: float | None = None) -> tuple[str, str | None]:
+    """Map a Wealthsimple symbol to a Yahoo ticker (cached in SQLite).
+
+    ``ref_price_cad`` (CAD paid per share on the latest trade) lets the lookup tell a
+    US listing from its Canadian CDR when the currency hint is ambiguous.
+    """
     tmap = db.get_ticker_map(path)
     if symbol in tmap:
         return tmap[symbol]["yf_ticker"], tmap[symbol]["currency"]
+    if ref_price_cad and ref_price_cad > 0 and fx and fx > 0 and not currency_hint == "USD":
+        picked = _pick_by_price(symbol, currency_hint, ref_price_cad, fx)
+        if picked is not None:
+            _, c, ccy = picked
+            db.set_ticker(symbol, c, ccy, manual=False, path=path)
+            return c, ccy
     for c in candidates(symbol, currency_hint):
         got = _probe(c)
         if got is None:
@@ -98,6 +136,20 @@ def currency_hints(txns: pd.DataFrame) -> dict[str, str | None]:
     return hints
 
 
+def reference_prices_cad(txns: pd.DataFrame, fx: float) -> dict[str, float]:
+    """CAD actually paid/received per share on each symbol's latest trade."""
+    out: dict[str, float] = {}
+    if txns is None or txns.empty:
+        return out
+    trades = txns[txns["type"].isin(["BUY", "SELL"]) & txns["symbol"].notna()
+                  & (txns["quantity"] > 0) & (txns["amount"].abs() > 0)].sort_values("date")
+    for sym, g in trades.groupby("symbol"):
+        last = g.iloc[-1]
+        per_share = abs(float(last["amount"])) / float(last["quantity"])
+        out[sym] = per_share * (fx if last["settle_currency"] == "USD" else 1.0)
+    return out
+
+
 def _implied_currency(g: pd.DataFrame) -> str | None:
     """Infer the trading currency from cash paid vs. quantity x price.
 
@@ -119,14 +171,32 @@ def _implied_currency(g: pd.DataFrame) -> str | None:
     return None
 
 
-def get_quotes(tickers: list[str], path=None) -> tuple[dict[str, dict], bool]:
+QUOTE_MAX_AGE = 300       # seconds a stored quote counts as fresh (survives app restarts)
+HISTORY_MAX_AGE = 3600    # seconds before the recent part of the price history is refreshed
+
+
+def _age_seconds(iso: str) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def get_quotes(tickers: list[str], path=None, force: bool = False) -> tuple[dict[str, dict], bool]:
     """Latest close (live during market hours) and previous close.
 
-    Returns (quotes, live) where live=False means some values came from cache.
+    Returns (quotes, live) where live=False means some values came from cache. Quotes
+    fetched less than QUOTE_MAX_AGE seconds ago are served from the local cache without
+    touching the network unless ``force`` is set.
     """
     tickers = sorted({t for t in tickers if t})
     if not tickers:
         return {}, True
+    if not force:
+        stored = db.cached_prices(tickers, path)
+        if len(stored) == len(tickers) and all(_age_seconds(r["fetched_at"]) < QUOTE_MAX_AGE for r in stored.values()):
+            return {t: {"price": r["price"], "prev_close": r["prev_close"], "currency": r["currency"],
+                        "as_of": r["fetched_at"][:10], "fetched_at": r["fetched_at"]} for t, r in stored.items()}, True
     quotes: dict[str, dict] = {}
     if yf is not None:
         try:
@@ -146,8 +216,10 @@ def get_quotes(tickers: list[str], path=None) -> tuple[dict[str, dict], bool]:
         except Exception as e:  # noqa: BLE001
             log.warning("quote download failed: %s", e)
     tmap = {v["yf_ticker"]: v.get("currency") for v in db.get_ticker_map(path).values()}
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for t, q in quotes.items():
         q["currency"] = tmap.get(t) or ("CAD" if "." in t or t.endswith("=X") else "USD")
+        q["fetched_at"] = now_iso
     if quotes:
         db.cache_prices(quotes, path)
     missing = [t for t in tickers if t not in quotes]
@@ -165,14 +237,13 @@ def get_fx_rate(path=None) -> tuple[float, bool]:
     return 1.37, False
 
 
-def get_history(tickers: list[str], start: date) -> pd.DataFrame:
-    """Daily (unadjusted) closes from `start`, columns = tickers. Empty on failure."""
-    tickers = sorted({t for t in tickers if t})
+def _download_closes(tickers: list[str], start: date) -> pd.DataFrame:
+    """One yfinance call -> daily unadjusted closes, one column per ticker. Empty on failure."""
     if not tickers or yf is None:
         return pd.DataFrame()
     try:
-        data = yf.download(tickers, start=start - timedelta(days=7), auto_adjust=False,
-                           progress=False, group_by="column", threads=True)
+        data = yf.download(tickers, start=start, auto_adjust=False, progress=False,
+                           group_by="column", threads=True)
     except Exception as e:  # noqa: BLE001
         log.warning("history download failed: %s", e)
         return pd.DataFrame()
@@ -182,8 +253,73 @@ def get_history(tickers: list[str], start: date) -> pd.DataFrame:
         closes = data["Close"]
     else:
         closes = data[["Close"]].rename(columns={"Close": tickers[0]})
+    closes = closes.copy()
     closes.index = pd.to_datetime(closes.index).tz_localize(None).normalize()
     return closes
+
+
+def _history_cache_path():
+    return db.db_path().with_name("history_cache.pkl")
+
+
+def _load_history_cache() -> dict:
+    try:
+        with open(_history_cache_path(), "rb") as f:
+            cache = pickle.load(f)
+        return cache if isinstance(cache, dict) else {}
+    except Exception:  # noqa: BLE001 - missing/corrupt cache just means a refetch
+        return {}
+
+
+def _save_history_cache(cache: dict) -> None:
+    try:
+        with open(_history_cache_path(), "wb") as f:
+            pickle.dump(cache, f)
+    except OSError as e:
+        log.debug("could not write history cache: %s", e)
+
+
+def get_history(tickers: list[str], start: date) -> pd.DataFrame:
+    """Daily (unadjusted) closes from `start`, columns = tickers. Empty on failure.
+
+    Closes are kept on disk per ticker: tickers not seen before (or needing earlier
+    data) are downloaded in full, stale ones only refresh their last ~10 days, and
+    fresh ones cost nothing. A restart therefore doesn't re-download the whole history.
+    """
+    tickers = sorted({t for t in tickers if t})
+    if not tickers:
+        return pd.DataFrame()
+    first = start - timedelta(days=7)
+    cache = _load_history_cache()
+    full, recent = [], []
+    for t in tickers:
+        e = cache.get(t)
+        if e is None or e["start"] > first:
+            full.append(t)
+        elif _age_seconds(e["fetched"]) > HISTORY_MAX_AGE:
+            recent.append(t)
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    changed = False
+    for batch, since in ((full, first), (recent, date.today() - timedelta(days=10))):
+        if not batch:
+            continue
+        new = _download_closes(batch, since)
+        for t in batch:
+            if t not in new.columns or new[t].dropna().empty:
+                continue
+            s = new[t].dropna()
+            old = cache[t]["closes"] if t in cache else pd.Series(dtype=float)
+            merged = pd.concat([old[old.index < s.index.min()], s]) if len(old) else s
+            cache[t] = {"closes": merged, "start": min(cache[t]["start"], since) if t in cache else since,
+                        "fetched": now_iso}
+            changed = True
+    if changed:
+        _save_history_cache(cache)
+    cols = {t: cache[t]["closes"] for t in tickers if t in cache}
+    if not cols:
+        return pd.DataFrame()
+    out = pd.DataFrame(cols)
+    return out[out.index >= pd.Timestamp(first)].sort_index()
 
 
 def historical_fx(on: date) -> float | None:
